@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="材料借用、取件與庫存管理">
+  <title>材料管理系統</title>
+  <style>
+    :root { color-scheme: light; font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; color: #172642; background: #f3f6fb; }
+    body { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 20px; box-sizing: border-box; }
+    main { box-sizing: border-box; width: min(100%, 520px); padding: clamp(24px, 7vw, 44px); border: 1px solid #dce4f0; border-radius: 20px; background: #fff; box-shadow: 0 12px 36px #17264215; }
+    h1 { margin: 0; font-size: clamp(1.75rem, 7vw, 2.3rem); line-height: 1.25; }
+    p { margin: 12px 0 24px; color: #4a5e7b; line-height: 1.65; }
+    a { display: inline-flex; align-items: center; min-height: 45px; padding: 0 16px; border-radius: 10px; background: #2454d7; color: #fff; font-weight: 700; text-decoration: none; }
+    a:hover { background: #1b43b6; }
+    a:focus-visible { outline: 3px solid #5481ef; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>材料管理系統</h1>
+    <p>掃描材料 QR Code 登記借用，出示取件憑證請負責人取件。</p>
+    <a id="open-system" href="https://material-pickup-dc80a76.just-ash-9902.chatgpt.site/">開啟材料管理系統</a>
+  </main>
+  <script>
+    const entry = document.getElementById("open-system");
+    const params = new URLSearchParams(window.location.search);
+    const materialCode = (params.get("material") || "").trim().toUpperCase();
+    if (/^[A-Z0-9][A-Z0-9_-]{0,29}$/.test(materialCode)) {
+      const destination = new URL(entry.href);
+      destination.searchParams.set("material", materialCode);
+      entry.href = destination.href;
+      window.location.replace(destination.href);
+    }
+  </script>
+</body>
+</html>
