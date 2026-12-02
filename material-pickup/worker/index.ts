@@ -1,4 +1,4 @@
-import { getInventory, updateInventory } from "./inventory";
+import { getInventory, updateInventory, type InventoryEnvironment } from "./inventory";
 
 declare const CLIENT_JS: string;
 declare const CLIENT_CSS: string;
@@ -6,15 +6,15 @@ declare const ASSET_KEY: string;
 
 const policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com";
 const html = `<!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#132344"><meta name="description" content="掃描共用入口 QR Code，以個人帳號選擇材料與數量，再出示核可憑證取件。"><title>材料管理系統</title><link rel="stylesheet" href="/app.css?v=${ASSET_KEY}"><script defer src="/app.js?v=${ASSET_KEY}"></script></head><body><div id="root"></div><noscript>請啟用 JavaScript 以使用材料管理系統。</noscript></body></html>`;
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#132344"><meta name="description" content="掃描共用入口 QR Code，填寫姓名、選擇材料與數量，再出示核可憑證取件。"><title>材料管理系統</title><link rel="stylesheet" href="/app.css?v=${ASSET_KEY}"><script defer src="/app.js?v=${ASSET_KEY}"></script></head><body><div id="root"></div><noscript>請啟用 JavaScript 以使用材料管理系統。</noscript></body></html>`;
 
 export default {
-  async fetch(request: Request, env: { DB?: D1Database }) {
+  async fetch(request: Request, env: InventoryEnvironment) {
     const path = new URL(request.url).pathname;
     if (path === "/api/inventory") {
       try {
-        if (request.method === "GET") return await getInventory(request, env.DB);
-        if (request.method === "POST") return await updateInventory(request, env.DB);
+        if (request.method === "GET") return await getInventory(request, env);
+        if (request.method === "POST") return await updateInventory(request, env);
         return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
       } catch (error) {
         console.error("Inventory request failed", error);

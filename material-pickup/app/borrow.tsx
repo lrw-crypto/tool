@@ -48,8 +48,16 @@ export function Empty({ icon, title, detail }: { icon: string; title: string; de
   return <div className="empty"><span className="empty-icon"><Icon name={icon} size={26} /></span><strong>{title}</strong>{detail && <p>{detail}</p>}</div>;
 }
 
-export function BorrowerIdentity({ name }: { name: string }) {
-  return <div className="borrower-chip"><Icon name="shield" size={19} /><span><small>已認證借用人</small><strong>{name}</strong></span></div>;
+export function BorrowerDetails({ name }: { name: string }) {
+  return <div className="borrower-chip"><Icon name="user" size={19} /><span><small>借用人</small><strong>{name}</strong></span></div>;
+}
+
+export function BorrowerName({ value, change }: { value: string; change: (name: string) => void }) {
+  return <label className="borrower-name">
+    借用人姓名
+    <input name="borrower" value={value} maxLength={80} autoComplete="name" required
+      placeholder="請填寫姓名" onChange={(event) => change(event.target.value)} />
+  </label>;
 }
 
 export function BorrowForm({ material, name, submit, close }: {
@@ -58,6 +66,7 @@ export function BorrowForm({ material, name, submit, close }: {
   submit: (payload: Record<string, unknown>) => Promise<Loan>;
   close: () => void;
 }) {
+  const [borrower, setBorrower] = useState(name);
   const [quantity, setQuantity] = useState(String(Math.min(1, material.available / 1000)));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,7 +81,7 @@ export function BorrowForm({ material, name, submit, close }: {
     inFlight.current = true;
     try {
       key.current ||= crypto.randomUUID();
-      await submit({ action: "borrow", code: material.code, quantity, requestKey: key.current });
+      await submit({ action: "borrow", code: material.code, quantity, borrower: borrower.trim(), requestKey: key.current });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "借用資料送出失敗，請再試一次。");
     } finally {
@@ -89,7 +98,7 @@ export function BorrowForm({ material, name, submit, close }: {
 
   return <form onSubmit={send} className="stacked-form">
     <div className="material-preview"><span className="mini-icon"><Icon name="box" /></span><div><strong>{material.name}</strong><small>{material.code} · 可借 {formatQuantity(material.available)} {material.unit}</small></div></div>
-    <BorrowerIdentity name={name} />
+    <BorrowerName value={borrower} change={setBorrower} />
     <label htmlFor="loan-quantity">數量（{material.unit}）</label>
     <div className="quantity-control">
       <button type="button" className="icon-button" aria-label="減少數量" onClick={() => step(-1)}><Icon name="minus" size={18} /></button>
@@ -98,7 +107,7 @@ export function BorrowForm({ material, name, submit, close }: {
     </div>
     <p className="form-note"><Icon name="info" size={17} />送出後會保留庫存，請出示取件憑證給負責人。</p>
     {error && <p className="error-text" role="alert">{error}</p>}
-    <div className="form-actions"><button className="button secondary" type="button" onClick={close} disabled={busy}>返回</button><button className="button primary" disabled={busy || material.available <= 0}><Icon name="check" size={18} />{busy ? "登記中…" : "確認借用"}</button></div>
+    <div className="form-actions"><button className="button secondary" type="button" onClick={close} disabled={busy}>返回</button><button type="submit" className="button primary" disabled={busy || material.available <= 0 || !borrower.trim()}><Icon name="check" size={18} />{busy ? "登記中…" : "確認借用"}</button></div>
   </form>;
 }
 

@@ -1,5 +1,7 @@
 import { materialCodePattern, MAX_LOAN_ITEMS, parseQuantity, type Loan, type LoanLine, type Material } from "../app/types";
 
+export type InventoryEnvironment = { DB?: D1Database; MANAGER_EMAIL?: string };
+
 function getUser(request: Request) {
   const userId = request.headers.get("oai-authenticated-user-id");
   const email = request.headers.get("oai-authenticated-user-email");
@@ -11,8 +13,24 @@ function getUser(request: Request) {
   return { userId, email, displayName: displayName.trim() || email };
 }
 
-function reply(data: unknown, status = 200) {
-  return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+const guestCookie = "__Host-material-guest";
+
+function guestToken(request: Request) {
+  const prefix = guestCookie + "=";
+  const token = request.headers.get("cookie")?.split(";")
+    .map((entry) => entry.trim()).find((entry) => entry.startsWith(prefix))?.slice(prefix.length);
+  return token && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(token) ? token : null;
+}
+
+function matchesManagerEmail(user: ReturnType<typeof getUser>, configuredEmail?: string) {
+  const email = configuredEmail?.trim().toLowerCase();
+  return !!email && user?.email.trim().toLowerCase() === email;
+}
+
+function reply(data: unknown, status = 200, cookie?: string) {
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  if (cookie) headers.set("Set-Cookie", cookie);
+  return Response.json(data, { status, headers });
 }
 
 function problem(message: string, status = 400) {
@@ -67,12 +85,16 @@ function requestedItems(body: Record<string, unknown>) {
   return items;
 }
 
-export async function getInventory(request: Request, db?: D1Database) {
+export async function getInventory(request: Request, { DB: db, MANAGER_EMAIL }: InventoryEnvironment) {
   const user = getUser(request);
-  if (!user) return problem("請先登入以使用材料管理系統。", 401);
   if (!db) return problem("資料庫尚未連線，請稍後重試。", 503);
+  const previousToken = guestToken(request);
+  const token = previousToken ?? crypto.randomUUID();
+  const guestId = "guest:" + token;
+  const accountId = user?.userId ?? null;
+  const cookie = previousToken ? undefined : guestCookie + "=" + token + "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000";
   const owner = await db.prepare("SELECT value FROM settings WHERE key = 'manager'").first<string>("value");
-  const manager = owner === user.userId;
+  const manager = !!user && owner === user.userId;
   const [materials, loans, queue] = await Promise.all([
     db.prepare(`
       SELECT code, name, unit, category, ${manager ? `location, stock,
@@ -87,9 +109,9 @@ export async function getInventory(request: Request, db?: D1Database) {
     `).all<StoredMaterial>(),
     db.prepare(`
       SELECT ${ticketColumns()} FROM loans AS ticket
-      WHERE ticket.borrower_id = ? AND ticket.batch_key IS NULL
+      WHERE ticket.borrower_id IN (?, ?) AND ticket.batch_key IS NULL
       ORDER BY ticket.id DESC LIMIT 100
-    `).bind(user.userId).all<StoredTicket>(),
+    `).bind(guestId, accountId).all<StoredTicket>(),
     manager ? db.prepare(`
       SELECT ${ticketColumns(true)} FROM loans AS ticket
       WHERE ticket.batch_key IS NULL
@@ -103,26 +125,25 @@ export async function getInventory(request: Request, db?: D1Database) {
   if (Number.isSafeInteger(receiptId) && receiptId > 0 && !loans.results.some((loan) => loan.id === receiptId)) {
     const receipt = await db.prepare(`
       SELECT ${ticketColumns()} FROM loans AS ticket
-      WHERE ticket.id = ? AND ticket.borrower_id = ? AND ticket.batch_key IS NULL
-    `).bind(receiptId, user.userId).first<StoredTicket>();
+      WHERE ticket.id = ? AND ticket.borrower_id IN (?, ?) AND ticket.batch_key IS NULL
+    `).bind(receiptId, guestId, accountId).first<StoredTicket>();
     if (receipt) loans.results.push(receipt);
   }
   return reply({
-    user: { name: user.displayName, email: user.email },
+    user: user ? { name: user.displayName, email: user.email } : null,
     manager,
-    canSetUp: !owner,
+    canSetUp: !owner && matchesManagerEmail(user, MANAGER_EMAIL),
     materials: materials.results.map(({ issued_json, ...material }) => ({
       ...material,
       ...(issued_json !== undefined ? { issued: JSON.parse(issued_json) } : {}),
     })),
     loans: loans.results.map(readTicket),
     queue: queue.results.map(readTicket),
-  });
+  }, 200, cookie);
 }
 
-export async function updateInventory(request: Request, db?: D1Database) {
+export async function updateInventory(request: Request, { DB: db, MANAGER_EMAIL }: InventoryEnvironment) {
   const user = getUser(request);
-  if (!user) return problem("請先登入以使用材料管理系統。", 401);
   if (!db) return problem("資料庫尚未連線，請稍後重試。", 503);
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     return problem("請重新整理頁面後再試。", 415);
@@ -137,6 +158,11 @@ export async function updateInventory(request: Request, db?: D1Database) {
   }
 
   if (body.action === "borrow") {
+    const token = guestToken(request);
+    const borrowerId = token ? "guest:" + token : user?.userId;
+    if (!borrowerId) return problem("請重新開啟借用頁後再送出。", 409);
+    const borrower = token ? field(body.borrower, 80) : user?.displayName;
+    if (!borrower) return problem("請填寫借用人姓名。");
     const requestKey = field(body.requestKey, 36);
     const items = requestedItems(body);
     if (!items || !/^[0-9a-f-]{36}$/.test(requestKey)) {
@@ -167,11 +193,11 @@ export async function updateInventory(request: Request, db?: D1Database) {
       )
       ORDER BY requested.position
       ON CONFLICT (borrower_id, request_key) DO NOTHING
-    `).bind(JSON.stringify(items), requestKey, user.userId, user.displayName, new Date().toISOString()).run();
+    `).bind(JSON.stringify(items), requestKey, borrowerId, borrower, new Date().toISOString()).run();
     const loan = await db.prepare(`
       SELECT ${ticketColumns()} FROM loans AS ticket
       WHERE ticket.borrower_id = ? AND ticket.request_key = ? AND ticket.batch_key IS NULL
-    `).bind(user.userId, requestKey).first<StoredTicket>();
+    `).bind(borrowerId, requestKey).first<StoredTicket>();
     if (loan) return reply({ loan: readTicket(loan) });
     if (items.length === 1 && !await db.prepare("SELECT code FROM materials WHERE code = ?").bind(items[0].code).first()) {
       return problem("找不到這個材料代碼。", 404);
@@ -179,10 +205,12 @@ export async function updateInventory(request: Request, db?: D1Database) {
     return problem("可借庫存不足或材料已變更，請確認各項數量後再送出。", 409);
   }
 
-  if (body.action === "setup") {
+  if (!user) return problem("請登入負責人帳號。", 401);
+  let manager = await db.prepare("SELECT value FROM settings WHERE key = 'manager'").first<string>("value");
+  if (body.action === "setup" && !manager && matchesManagerEmail(user, MANAGER_EMAIL)) {
     await db.prepare("INSERT INTO settings (key, value) VALUES ('manager', ?) ON CONFLICT DO NOTHING").bind(user.userId).run();
+    manager = await db.prepare("SELECT value FROM settings WHERE key = 'manager'").first<string>("value");
   }
-  const manager = await db.prepare("SELECT value FROM settings WHERE key = 'manager'").first<string>("value");
   if (manager !== user.userId) return problem("此操作需要負責人權限。", 403);
   if (body.action === "setup") return reply({ ok: true });
 

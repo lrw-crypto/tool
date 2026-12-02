@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { BorrowerIdentity, formatQuantity, Modal } from "./borrow";
+import { BorrowerDetails, formatQuantity, Modal } from "./borrow";
 import { Icon } from "./icons";
 import { parseQuantity, type Material } from "./types";
 
@@ -40,7 +40,7 @@ export function BatchBorrow({ items, materials, borrower, submit, close }: {
 
   return <Modal title="核對借用清單" close={() => { if (!inFlight.current) close(); }}>
     <form onSubmit={send} className="stacked-form">
-      <BorrowerIdentity name={borrower} />
+      <BorrowerDetails name={borrower} />
       <ul className="loan-items">{rows.map(({ code, amount, material }) => (
         <li key={code}>
           <div><strong>{material?.name ?? code}</strong><small>{code}</small></div>

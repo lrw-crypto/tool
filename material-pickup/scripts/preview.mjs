@@ -62,7 +62,7 @@ const server = createServer(async (incoming, outgoing) => {
     headers.set("oai-authenticated-user-full-name-encoding", "percent-encoded-utf-8");
     const body = (incoming.method === "GET" || incoming.method === "HEAD") ? undefined : await new Response(incoming).arrayBuffer();
     const request = new Request("http://" + incoming.headers.host + incoming.url, { method: incoming.method, headers, body });
-    const response = await worker.fetch(request, { DB });
+    const response = await worker.fetch(request, { DB, MANAGER_EMAIL: "manager@example.invalid" });
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   } catch {

@@ -1,13 +1,15 @@
 import { useState } from "react";
 import type { DraftItem } from "./batch-borrow";
-import { BorrowerIdentity, Empty, formatQuantity, loanSummary, Status, ticketNumber } from "./borrow";
+import { BorrowerName, Empty, formatQuantity, loanSummary, Status, ticketNumber } from "./borrow";
 import { CategoryFilter } from "./catalog";
 import { Icon } from "./icons";
 import { parseQuantity, type Inventory } from "./types";
 
-export function BorrowMenu({ data, items, notice, toggle, changeQuantity, review, showReceipt }: {
+export function BorrowMenu({ data, items, borrower, changeBorrower, notice, toggle, changeQuantity, review, showReceipt }: {
   data: Inventory;
   items: DraftItem[];
+  borrower: string;
+  changeBorrower: (name: string) => void;
   notice: string;
   toggle: (code: string) => void;
   changeQuantity: (code: string, quantity: string) => void;
@@ -23,8 +25,8 @@ export function BorrowMenu({ data, items, notice, toggle, changeQuantity, review
 
   return <>
     <header className="page-title borrow-title">
-      <div><h1>選擇借用材料</h1><p>點選材料與數量，再核對借用清單。</p></div>
-      {data.user && <BorrowerIdentity name={data.user.name} />}
+      <div><h1>選擇借用材料</h1><p>填寫姓名、選擇材料與數量，再核對借用清單。</p></div>
+      <BorrowerName value={borrower} change={changeBorrower} />
     </header>
     <div className="borrow-layout">
       <section className="panel browse-panel">

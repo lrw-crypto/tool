@@ -36,7 +36,6 @@ async function api<T>(payload?: Record<string, unknown>, receipt = 0): Promise<T
   const response = await fetch("/api/inventory" + (receipt ? "?receipt=" + receipt : ""),
     payload ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) } : { cache: "no-store" });
   const data = await response.json().catch(() => ({})) as { message?: string };
-  if (response.status === 401) throw new Error(payload ? "登入已失效，請重新登入。" : "SIGN_IN");
   if (!response.ok) throw new Error(data.message || "系統暫時無法連線，請稍後重試。");
   return data as T;
 }
@@ -49,6 +48,7 @@ export function Dashboard() {
   const [setupError, setSetupError] = useState("");
   const [settingUp, setSettingUp] = useState(false);
   const [batch, setBatch] = useState<DraftItem[]>([]);
+  const [borrower, setBorrower] = useState("");
   const [reviewBatch, setReviewBatch] = useState(false);
   const [batchMessage, setBatchMessage] = useState("");
   const batchRequestKey = useRef("");
@@ -75,9 +75,7 @@ export function Dashboard() {
     } catch (reason) {
       if (read < lastAppliedRead.current) return;
       lastAppliedRead.current = read;
-      const message = (reason as Error).message;
-      if (message === "SIGN_IN") setData(null);
-      setError(message);
+      setError((reason as Error).message);
     }
   }, [route.receipt]);
 
@@ -126,6 +124,7 @@ export function Dashboard() {
   async function borrow(payload: Record<string, unknown>) {
     const { loan } = await api<{ loan: Loan }>(payload);
     setAddedLoan(loan);
+    setBorrower("");
     go("history", { receipt: loan.id }, true);
     void refresh();
     return loan;
@@ -134,7 +133,7 @@ export function Dashboard() {
   async function borrowBatch() {
     batchRequestKey.current ||= crypto.randomUUID();
     try {
-      await borrow({ action: "borrow", items: batch, requestKey: batchRequestKey.current });
+      await borrow({ action: "borrow", items: batch, borrower: borrower.trim(), requestKey: batchRequestKey.current });
       batchRequestKey.current = "";
       setBatch([]);
       setBatchMessage("");
@@ -169,6 +168,11 @@ export function Dashboard() {
   }
 
   function review() {
+    if (!borrower.trim()) {
+      setBatchMessage("請先填寫借用人姓名。");
+      document.querySelector<HTMLInputElement>(".borrow-title .borrower-name input")?.focus();
+      return;
+    }
     const hasInvalidQuantity = batch.some((item) => {
       const available = data?.materials.find((material) => material.code === item.code)?.available ?? 0;
       const quantity = parseQuantity(item.quantity);
@@ -197,10 +201,9 @@ export function Dashboard() {
   const material = data?.materials.find((entry) => entry.code === route.material);
   const demoStatus = demoCatalog.find((item) => item.code === route.material)?.status;
   const receipt = route.receipt ? data?.loans.find((loan) => loan.id === route.receipt) ?? (addedLoan?.id === route.receipt ? addedLoan : undefined) : undefined;
-  const signIn = error === "SIGN_IN";
   const home = () => go("home");
   const navLinks = links.filter((link) => {
-    if (link.id === "manage") return data?.manager || data?.canSetUp;
+    if (link.id === "manage") return data?.manager || data?.canSetUp || route.view === "manage";
     if (link.id === "demo") return data?.materials.some(isDemoMaterial);
     return true;
   });
@@ -211,37 +214,39 @@ export function Dashboard() {
       <nav className="side-nav" aria-label="主要導覽">
         {navLinks.map((link) => <button className={route.view === link.id ? "selected" : ""} key={link.id} onClick={() => go(link.id)} aria-current={route.view === link.id ? "page" : undefined}><Icon name={link.icon} size={21} /><span>{link.label}</span></button>)}
       </nav>
-      {data?.user && <div className="side-account"><span className="avatar"><Icon name="user" size={18} /></span><span><strong>{data.user.name}</strong><small>{data.manager ? "負責人" : "借用者"}</small></span></div>}
+      {route.view === "manage" && data?.manager && data.user && <div className="side-account"><span className="avatar"><Icon name="user" size={18} /></span><span><strong>{data.user.name}</strong><small>負責人</small></span></div>}
     </aside>
     <main className="shell-main">
-      <header className="top-bar"><span className="mobile-mark"><Icon name="box" size={19} /></span><span>{links.find((link) => link.id === route.view)?.label}</span>{data?.user && <span className="top-account"><Icon name="user" size={16} />{data.user.name}</span>}</header>
+      <header className="top-bar"><span className="mobile-mark"><Icon name="box" size={19} /></span><span>{links.find((link) => link.id === route.view)?.label}</span>{route.view === "manage" && data?.manager && data.user && <span className="top-account"><Icon name="user" size={16} />{data.user.name}</span>}</header>
       <div className={"content" + (data && route.view === "home" && !route.receipt && batch.length ? " content-with-checkout" : "")}>
         {!data && <div className="panel initial" aria-live="polite">
-          {signIn ? <><Empty icon="user" title="登入材料管理系統" detail="登入後可以登記借用、查看你的取件憑證。" /><a className="button primary" href={"/signin-with-chatgpt?return_to=" + encodeURIComponent(typeof window === "undefined" ? "/" : window.location.pathname + window.location.search)} target="_top">使用 ChatGPT 登入</a></> : error ? <><Empty icon="info" title="暫時無法載入" detail={error} /><button className="button secondary" onClick={() => void refresh()}>重新載入</button></> : <Empty icon="box" title="正在載入材料…" />}
+          {error ? <><Empty icon="info" title="暫時無法載入" detail={error} /><button className="button secondary" onClick={() => void refresh()}>重新載入</button></> : <Empty icon="box" title="正在載入材料…" />}
         </div>}
-        {data && error && <p className="notice" role="alert">{signIn ? "登入已失效，請重新整理頁面。" : error}</p>}
+        {data && error && <p className="notice" role="alert">{error}</p>}
         {data && route.receipt > 0 && (receipt ? <Receipt loan={receipt} home={home} refresh={() => void refresh()} /> : <section className="panel initial"><Empty icon="clipboard" title="找不到這張取件憑證" /><button className="button secondary" onClick={() => go("history")}>查看我的紀錄</button></section>)}
         {data && route.receipt === 0 && route.view === "home" && <BorrowMenu data={data} items={batch} notice={batchMessage}
+          borrower={borrower} changeBorrower={(name) => { setBorrower(name); setBatchMessage(""); }}
           toggle={toggleBatch} changeQuantity={changeQuantity} review={review}
           showReceipt={(id) => go("history", { receipt: id })} />}
         {data && route.receipt === 0 && route.view === "history" && <>
-          <header className="page-title"><h1>我的借用紀錄</h1><p>查看取件憑證及目前的交件狀態。</p></header>
+          <header className="page-title"><h1>我的借用紀錄</h1><p>可在原借用瀏覽器查看取件憑證和交件狀態。</p></header>
           <section className="panel">
             {data.loans.length ? <div className="management-list">{data.loans.map((loan) => <article className="management-row" key={loan.id}><div className="row-main"><strong>{ticketNumber(loan.id)} <Status status={loan.status} /></strong><span>{loanSummary(loan)}</span><small>{formatDate(loan.created_at)}</small></div><button className="button secondary" onClick={() => go("history", { receipt: loan.id })}>查看憑證</button></article>)}</div> : <Empty icon="time" title="目前沒有借用紀錄" detail="完成第一次借用後，就能在這裡查看取件憑證。" />}
           </section>
         </>}
         {data && route.receipt === 0 && route.view === "demo" && <DemoStock materials={data.materials} borrow={(code) => go("demo", { material: code })} />}
         {data && route.receipt === 0 && route.view === "manage" && (data.manager ? <Manage data={data} change={change} lastSynced={lastSynced} /> : <section className="panel initial">
-          <Empty icon="shield" title={data.canSetUp ? "啟用負責人管理" : "此頁面需要負責人權限"} detail={data.canSetUp ? "啟用後，這個帳號可新增材料、列印標籤與確認交件。" : undefined} />
+          <Empty icon="shield" title={data.canSetUp ? "啟用負責人管理" : "此頁面需要負責人權限"} detail={data.canSetUp ? "啟用後，這個帳號可新增材料、列印標籤與確認交件。" : !data.user ? "負責人登入後可查看取件單與庫存。" : undefined} />
+          {!data.user && <a className="button primary" href="/signin-with-chatgpt?return_to=%2F%3Fview%3Dmanage" target="_top">登入管理端</a>}
           {data.canSetUp && <button className="button primary" disabled={settingUp} onClick={() => void setup()}>{settingUp ? "啟用中…" : "啟用管理端"}</button>}
           {setupError && <p className="error-text" role="alert">{setupError}</p>}
         </section>)}
       </div>
     </main>
-    {reviewBatch && data && <BatchBorrow items={batch} materials={data.materials} borrower={data.user?.name ?? ""}
+    {reviewBatch && data && <BatchBorrow items={batch} materials={data.materials} borrower={borrower.trim()}
       submit={borrowBatch} close={() => setReviewBatch(false)} />}
     {data && route.material && <Modal title="確認材料借用" close={() => go(route.view, {}, true)}>
-      {material ? material.available > 0 ? <BorrowForm key={material.code} material={material} name={data.user?.name ?? ""} submit={borrow} close={() => go(route.view, {}, true)} /> : <Empty icon="box" title={material.name + " " + (demoStatus || "暫無庫存")} detail={demoStatus ? "這是配管科展示器材的模擬狀態。" : "請向負責人確認庫存。"} /> : <Empty icon="search" title="找不到這個材料" detail={"請向負責人確認材料代碼 " + route.material + "。"} />}
+      {material ? material.available > 0 ? <BorrowForm key={material.code} material={material} name={borrower} submit={borrow} close={() => go(route.view, {}, true)} /> : <Empty icon="box" title={material.name + " " + (demoStatus || "暫無庫存")} detail={demoStatus ? "這是配管科展示器材的模擬狀態。" : "請向負責人確認庫存。"} /> : <Empty icon="search" title="找不到這個材料" detail={"請向負責人確認材料代碼 " + route.material + "。"} />}
     </Modal>}
   </div>;
 }
