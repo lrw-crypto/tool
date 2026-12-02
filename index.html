@@ -20,16 +20,17 @@
 <body>
   <main>
     <h1>材料管理系統</h1>
-    <p>掃描材料 QR Code 登記借用，出示取件憑證請負責人取件。</p>
+    <p>登入個人帳號，選擇要借的材料與數量，再出示核可憑證取件。</p>
     <a id="open-system" href="https://material-pickup-dc80a76.just-ash-9902.chatgpt.site/">開啟材料管理系統</a>
   </main>
   <script>
     const entry = document.getElementById("open-system");
     const params = new URLSearchParams(window.location.search);
     const materialCode = (params.get("material") || "").trim().toUpperCase();
-    if (/^[A-Z0-9][A-Z0-9_-]{0,29}$/.test(materialCode)) {
+    const hasMaterial = /^[A-Z0-9][A-Z0-9_-]{0,29}$/.test(materialCode);
+    if (params.get("entry") === "borrow" || hasMaterial) {
       const destination = new URL(entry.href);
-      destination.searchParams.set("material", materialCode);
+      if (hasMaterial) destination.searchParams.set("material", materialCode);
       entry.href = destination.href;
       window.location.replace(destination.href);
     }
